@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>خريطة الجزائر</title>
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+        }
+        
+        #map {
+            height: 100vh;
+            width: 100%;
+            background: #e0e0e0;
+        }
+        
+        .info-panel {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            z-index: 1000;
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+            max-width: 300px;
+        }
+        
+        .info-panel h2 {
+            color: #28a745;
+            margin-bottom: 10px;
+            font-size: 20px;
+        }
+        
+        .info-panel p {
+            color: #666;
+            font-size: 14px;
+            margin-bottom: 5px;
+        }
+        
+        .loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 2000;
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+            text-align: center;
+        }
+        
+        .loading-spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #28a745;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 15px;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .search-box {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 1000;
+            background: white;
+            padding: 15px;
+            border-radius: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+        }
+        
+        .search-box input {
+            padding: 10px;
+            width: 250px;
+            border: 2px solid #ddd;
+            border-radius: 5px;
+            font-size: 14px;
+            margin-left: 10px;
+        }
+        
+        .search-box button {
+            padding: 10px 20px;
+            background: #28a745;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: bold;
+        }
+        
+        .search-box button:hover {
+            background: #218838;
+        }
+        
+        .search-box button:active {
+            transform: scale(0.95);
+        }
+
+        /* للأجهزة المحمولة */
+        @media (max-width: 768px) {
+            .info-panel {
+                top: 10px;
+                right: 10px;
+                max-width: calc(100% - 20px);
+                padding: 15px;
+            }
+            
+            .search-box {
+                top: auto;
+                bottom: 20px;
+                left: 10px;
+                right: 10px;
+            }
+            
+            .search-box input {
+                width: calc(100% - 90px);
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- شاشة التحميل -->
+    <div class="loading" id="loading">
+        <div class="loading-spinner"></div>
+        <p>جاري تحميل خريطة الجزائر...</p>
+    </div>
+    
+    <!-- لوحة المعلومات -->
+    <div class="info-panel">
+        <h2>🇩🇿 خريطة الجزائر</h2>
+        <p><strong>المساحة:</strong> 2,381,741 كم²</p>
+        <p><strong>العاصمة:</strong> الجزائر</p>
+        <p><strong>عدد الولايات:</strong> 58 ولاية</p>
+        <p id="coordinates">انقر على الخريطة لمعرفة الإحداثيات</p>
+    </div>
+    
+    <!-- صندوق البحث -->
+    <div class="search-box">
+        <input type="text" id="searchInput" placeholder="ابحث عن مدينة في الجزائر...">
+        <button onclick="searchLocation()">بحث</button>
+    </div>
+    
+    <!-- الخريطة -->
+    <div id="map"></div>
+    
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <script>
+        // إعدادات الجزائر
+        const ALGERIA_CENTER = [28.0339, 1.6596];
+        const ALGERIA_BOUNDS = [
+            [18.968147, -8.673868],  // جنوب غرب
+            [37.093723, 11.979548]   // شمال شرق
+        ];
+        
+        // إنشاء الخريطة
+        const map = L.map('map', {
+            center: ALGERIA_CENTER,
+            zoom: 6,
+            minZoom: 5,
+            maxZoom: 18,
+            maxBounds: ALGERIA_BOUNDS.map(coord => [coord[0] - 2, coord[1] - 2]),
+            maxBoundsViscosity: 1.0
+        });
+        
+        // إضافة طبقة الخريطة
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors',
+            bounds: ALGERIA_BOUNDS
+        }).addTo(map);
+        
+        // متغير لحفظ طبقة الحدود
+        let algeriaLayer = null;
+        let searchMarker = null;
+        
+        // تحميل حدود الجزائر من GeoJSON
+        fetch('https://raw.githubusercontent.com/datasets/geo-boundaries-world-110m/master/countries.geojson')
+            .then(response => response.json())
+            .then(data => {
+                console.log('تم تحميل البيانات بنجاح');
+                
+                // البحث عن الجزائر في البيانات
+                const algeria = data.features.find(feature => {
+                    const name = feature.properties.ADMIN || feature.properties.name || '';
+                    return name === 'Algeria' || name === 'الجزائر';
+                });
+                
+                if (algeria) {
+                    console.log('تم العثور على بيانات الجزائر');
+                    
+                    // رسم حدود الجزائر
+                    algeriaLayer = L.geoJSON(algeria, {
+                        style: {
+                            color: '#28a745',
+                            weight: 3,
+                            fillColor: '#ffffff',
+                            fillOpacity: 0.1
+                        }
+                    }).addTo(map);
+                    
+                    // تركيز الخريطة على الجزائر
+                    map.fitBounds(algeriaLayer.getBounds());
+                    
+                    // تعيين حدود الخريطة
+                    map.setMaxBounds(algeriaLayer.getBounds().pad(0.1));
+                    
+                    // إخفاء شاشة التحميل
+                    document.getElementById('loading').style.display = 'none';
+                    
+                    // إضافة نص توضيحي على الخريطة
+                    const bounds = algeriaLayer.getBounds();
+                    const center = bounds.getCenter();
+                    
+                    L.popup()
+                        .setLatLng(center)
+                        .setContent('<div style="text-align: center;"><h3>🇩🇿 الجمهورية الجزائرية الديمقراطية الشعبية</h3><p>مرحباً بكم في خريطة الجزائر</p></div>')
+                        .openOn(map);
+                } else {
+                    console.error('لم يتم العثور على الجزائر في البيانات');
+                    alert('عذراً، حدث خطأ في تحميل بيانات الجزائر');
+                }
+            })
+            .catch(error => {
+                console.error('خطأ في تحميل البيانات:', error);
+                document.getElementById('loading').innerHTML = 
+                    '<p style="color: red;">فشل تحميل الخريطة. تحقق من الاتصال بالإنترنت.</p>';
+            });
+        
+        // عرض الإحداثيات عند النقر
+        map.on('click', function(e) {
+            const lat = e.latlng.lat.toFixed(4);
+            const lng = e.latlng.lng.toFixed(4);
+            document.getElementById('coordinates').innerHTML = 
+                `<strong>الإحداثيات:</strong> ${lat}, ${lng}`;
+            
+            // إضافة علامة مؤقتة
+            if (searchMarker) {
+                map.removeLayer(searchMarker);
+            }
+            searchMarker = L.marker([e.latlng.lat, e.latlng.lng])
+                .addTo(map)
+                .bindPopup(`الإحداثيات: ${lat}, ${lng}`)
+                .openPopup();
+        });
+        
+        // وظيفة البحث
+        function searchLocation() {
+            const query = document.getElementById('searchInput').value.trim();
+            if (!query) {
+                alert('الرجاء إدخال اسم المدينة');
+                return;
+            }
+            
+            // البحث فقط في الجزائر
+            const searchQuery = `${query}, Algeria`;
+            const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(searchQuery)}&countrycodes=dz&limit=5`;
+            
+            fetch(url)
+                .then(response => response.json())
+                .then(data => {
+                    if (data.length > 0) {
+                        const result = data[0];
+                        const lat = parseFloat(result.lat);
+                        const lon = parseFloat(result.lon);
+                        
+                        // الانتقال للموقع
+                        map.setView([lat, lon], 12);
+                        
+                        // إزالة العلامة القديمة
+                        if (searchMarker) {
+                            map.removeLayer(searchMarker);
+                        }
+                        
+                        // إضافة علامة جديدة
+                        searchMarker = L.marker([lat, lon])
+                            .addTo(map)
+                            .bindPopup(`<b>${result.display_name}</b>`)
+                            .openPopup();
+                    } else {
+                        alert('لم يتم العثور على نتائج في الجزائر');
+                    }
+                })
+                .catch(error => {
+                    console.error('خطأ في البحث:', error);
+                    alert('حدث خطأ أثناء البحث');
+                });
+        }
+        
+        // البحث عند الضغط على Enter
+        document.getElementById('searchInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                searchLocation();
+            }
+        });
+        
+        // إضافة بعض المدن الرئيسية كعلامات
+        const majorCities = [
+            {name: 'الجزائر العاصمة', coords: [36.7538, 3.0588]},
+            {name: 'وهران', coords: [35.6969, -0.6331]},
+            {name: 'قسنطينة', coords: [36.3650, 6.6147]},
+            {name: 'عنابة', coords: [36.9000, 7.7667]},
+            {name: 'تلمسان', coords: [34.8780, -1.3150]},
+            {name: 'ورقلة', coords: [31.9500, 5.3333]},
+            {name: 'بسكرة', coords: [34.8481, 5.7248]},
+            {name: 'سطيف', coords: [36.1905, 5.4106]}
+        ];
+        
+        // رسم العلامات بعد تحميل الخريطة
+        setTimeout(() => {
+            majorCities.forEach(city => {
+                L.circleMarker(city.coords, {
+                    radius: 6,
+                    fillColor: '#ff0000',
+                    color: '#fff',
+                    weight: 2,
+                    opacity: 1,
+                    fillOpacity: 0.8
+                })
+                .addTo(map)
+                .bindPopup(`<b>${city.name}</b>`);
+            });
+        }, 2000);
+    </script>
+</body>
+</html>
